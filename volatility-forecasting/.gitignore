@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Tooling
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Project data and outputs (keep directory structure via .gitkeep)
+data/raw/*
+data/processed/*
+results/forecasts/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+!results/forecasts/.gitkeep
+
+# uv lockfile is committed; build artifacts are not
+dist/
+build/

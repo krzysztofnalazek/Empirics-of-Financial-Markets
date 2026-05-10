@@ -9,6 +9,11 @@ import pandas as pd
 from volatility_forecasting.data.dataset import build_dataset
 from volatility_forecasting.evaluation.forecast_registry import load_forecasts
 
+from volatility_forecasting.evaluation.spa import (
+    loss_differential,
+    spa_pvalue,
+)
+
 VARIANCE_FLOOR = 1e-12
 
 
@@ -199,3 +204,84 @@ def build_evaluation_table(
     evaluated = evaluate_losses(merged)
 
     return summarize_family_comparisons(evaluated)
+
+def build_spa_table(
+    evaluated_registry: pd.DataFrame,
+    *,
+    loss_column: str = "qlike",
+    n_bootstrap: int = 1000,
+    block_probability: float = 0.1,
+) -> pd.DataFrame:
+    """Compute SPA p-values for all family comparisons."""
+    rows: list[dict] = []
+
+    for family, pairs in FAMILY_COMPARISONS.items():
+        for baseline, asymmetric in pairs:
+
+            base = evaluated_registry.loc[
+                evaluated_registry["model"] == baseline
+            ]
+
+            asym = evaluated_registry.loc[
+                evaluated_registry["model"] == asymmetric
+            ]
+
+            if base.empty or asym.empty:
+                continue
+
+            for proxy in sorted(base["proxy_used"].unique()):
+
+                base_proxy = (
+                    base.loc[base["proxy_used"] == proxy]
+                    .sort_values("date")
+                )
+
+                asym_proxy = (
+                    asym.loc[asym["proxy_used"] == proxy]
+                    .sort_values("date")
+                )
+
+                merged = (
+                    base_proxy[
+                        ["date", loss_column]
+                    ]
+                    .rename(columns={loss_column: "baseline_loss"})
+                    .merge(
+                        asym_proxy[
+                            ["date", loss_column]
+                        ].rename(columns={loss_column: "candidate_loss"}),
+                        on="date",
+                        how="inner",
+                    )
+                )
+
+                d = loss_differential(
+                    merged["baseline_loss"],
+                    merged["candidate_loss"],
+                )
+
+                pval = spa_pvalue(
+                    d,
+                    n_bootstrap=n_bootstrap,
+                    block_probability=block_probability,
+                )
+
+                rows.append(
+                    {
+                        "family": family,
+                        "baseline_model": baseline,
+                        "asymmetric_model": asymmetric,
+                        "proxy_used": proxy,
+                        "loss": loss_column,
+                        "mean_loss_diff": float(d.mean()),
+                        "spa_pvalue": pval,
+                    }
+                )
+
+    return (
+        pd.DataFrame(rows)
+        .sort_values(
+            ["family", "proxy_used", "asymmetric_model"]
+        )
+        .reset_index(drop=True)
+    )

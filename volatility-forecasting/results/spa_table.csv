@@ -1,0 +1,7 @@
+family,baseline_model,asymmetric_model,proxy_used,loss,mean_loss_diff,spa_pvalue
+garch,garch_n,egarch,yz,qlike,0.0293076993106419,0.0
+garch,garch_t,egarch,yz,qlike,0.03602285721813625,0.0
+garch,garch_n,gjr_garch,yz,qlike,0.034811547508429144,0.0
+garch,garch_t,gjr_garch,yz,qlike,0.041526705415923494,0.0
+har,har_rv,har_l,yz,qlike,-4748591.396855221,1.0
+rough,rough,rough_l,yz,qlike,0.24780667429262254,0.0

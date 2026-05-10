@@ -5,8 +5,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from volatility_forecasting.models.garch.garch_n import GARCHN
 from volatility_forecasting.models.garch._utils import VARIANCE_FLOOR
+from volatility_forecasting.models.garch.egarch import EGARCH
+from volatility_forecasting.models.garch.garch_n import GARCHN
+from volatility_forecasting.models.garch.garch_t import GARCHT
+from volatility_forecasting.models.garch.gjr_garch import GJRGARCH
 
 
 @pytest.fixture(scope="module")
@@ -27,34 +30,71 @@ def synthetic_returns() -> pd.Series:
     return pd.Series(eps, index=dates, name="log_return")
 
 
-def test_garch_n_fit_and_forecast_positive(synthetic_returns: pd.Series) -> None:
-    model = GARCHN().fit(synthetic_returns)
+@pytest.mark.parametrize(
+    "model_cls, expected_name",
+    [
+        (GARCHN, "garch_n"),
+        (GARCHT, "garch_t"),
+        (GJRGARCH, "gjr_garch"),
+        (EGARCH, "egarch"),
+    ],
+)
+def test_garch_models_fit_and_forecast_positive(
+    synthetic_returns: pd.Series,
+    model_cls,
+    expected_name: str,
+) -> None:
+    model = model_cls().fit(synthetic_returns)
     pred = model.forecast(synthetic_returns)
 
+    assert model.name == expected_name
     assert isinstance(pred, float)
     assert pred >= VARIANCE_FLOOR
 
 
-def test_garch_n_forecast_before_fit_raises(
+@pytest.mark.parametrize(
+    "model_cls",
+    [GARCHN, GARCHT, GJRGARCH, EGARCH],
+)
+def test_garch_models_forecast_before_fit_raises(
     synthetic_returns: pd.Series,
+    model_cls,
 ) -> None:
     with pytest.raises(RuntimeError, match="not been fit"):
-        GARCHN().forecast(synthetic_returns)
+        model_cls().forecast(synthetic_returns)
 
 
-def test_garch_n_rejects_multi_step_forecast(
+@pytest.mark.parametrize(
+    "model_cls",
+    [GARCHN, GARCHT, GJRGARCH, EGARCH],
+)
+def test_garch_models_reject_multi_step_forecast(
     synthetic_returns: pd.Series,
+    model_cls,
 ) -> None:
-    model = GARCHN().fit(synthetic_returns)
+    model = model_cls().fit(synthetic_returns)
+
     with pytest.raises(NotImplementedError, match="one-step"):
         model.forecast(synthetic_returns, horizon=2)
 
 
-def test_garch_n_rolling_forecast_schema_and_length(
+@pytest.mark.parametrize(
+    "model_cls, expected_name",
+    [
+        (GARCHN, "garch_n"),
+        (GARCHT, "garch_t"),
+        (GJRGARCH, "gjr_garch"),
+        (EGARCH, "egarch"),
+    ],
+)
+def test_garch_models_rolling_forecast_schema_and_length(
     synthetic_returns: pd.Series,
+    model_cls,
+    expected_name: str,
 ) -> None:
-    window = 200
-    out = GARCHN().rolling_forecast(
+    window = 300
+
+    out = model_cls().rolling_forecast(
         synthetic_returns,
         window=window,
         proxy_used="test",
@@ -63,13 +103,21 @@ def test_garch_n_rolling_forecast_schema_and_length(
     assert list(out.columns) == ["date", "model", "forecast_variance", "proxy_used"]
     assert len(out) == len(synthetic_returns) - window
     assert (out["forecast_variance"] >= VARIANCE_FLOOR).all()
-    assert out["model"].unique().tolist() == ["garch_n"]
+    assert out["model"].unique().tolist() == [expected_name]
     assert out["proxy_used"].unique().tolist() == ["test"]
     assert pd.api.types.is_datetime64_any_dtype(out["date"])
 
 
-def test_garch_n_window_too_large_raises(
+@pytest.mark.parametrize(
+    "model_cls",
+    [GARCHN, GARCHT, GJRGARCH, EGARCH],
+)
+def test_garch_models_window_too_large_raises(
     synthetic_returns: pd.Series,
+    model_cls,
 ) -> None:
     with pytest.raises(ValueError, match="need more than"):
-        GARCHN().rolling_forecast(synthetic_returns, window=len(synthetic_returns))
+        model_cls().rolling_forecast(
+            synthetic_returns,
+            window=len(synthetic_returns),
+        )

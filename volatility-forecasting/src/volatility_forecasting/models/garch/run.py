@@ -20,15 +20,10 @@ def run_garch_pipeline(
     window: int = 1000,
 ) -> dict[str, pd.DataFrame]:
     """Fit all GARCH-family models and save rolling forecasts."""
-    project_root = Path.cwd()
+    project_root = Path(__file__).resolve().parents[3]
 
     if dataset_path is None:
-        dataset_path = (
-            project_root
-            / "data"
-            / "processed"
-            / "sp500_volatility.parquet"
-        )
+        dataset_path = project_root / "data" / "processed" / "sp500_volatility.parquet"
 
     if output_dir is None:
         output_dir = project_root / "results" / "forecasts"

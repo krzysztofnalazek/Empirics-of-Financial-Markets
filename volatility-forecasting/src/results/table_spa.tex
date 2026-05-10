@@ -1,0 +1,23 @@
+\begin{table}[htbp]
+\centering
+\caption{SPA test p-values: asymmetric vs.~baseline specification (QLIKE loss, YZ proxy)}
+\label{tab:spa}
+\begin{tabular}{llllll}
+\hline
+Family & Baseline & Alternative & Full & Calm & Crisis \\\\
+\hline
+  GARCH & garch_n & egarch & $<$0.001 & 0.001 & 0.007 \\
+  GARCH & garch_n & gjr_garch & $<$0.001 & $<$0.001 & 0.219 \\
+  GARCH & garch_t & egarch & $<$0.001 & $<$0.001 & 0.003 \\
+  GARCH & garch_t & gjr_garch & $<$0.001 & $<$0.001 & 0.067 \\
+  \hline
+  HAR & har_rv & har_l & 0.534 & 0.507 & 0.524 \\
+  \hline
+  Rough & rough & rough_l & $<$0.001 & $<$0.001 & 0.148 \\
+\hline
+\multicolumn{6}{p{14cm}}{\footnotesize
+SPA = Superior Predictive Ability test (Hansen 2005); stationary bootstrap $B=1000$.
+QLIKE loss = Patton (2011). Proxy = Yang-Zhang daily variance.
+Calm/crisis defined as in Section~2. $p<0.05$ rejects H$_0$ (asymmetric not better).}
+\end{tabular}
+\end{table}

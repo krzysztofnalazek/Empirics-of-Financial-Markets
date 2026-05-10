@@ -22,7 +22,7 @@ import statsmodels.api as sm
 
 from ._utils import build_har_features
 
-VARIANCE_FLOOR = 1e-12
+VARIANCE_FLOOR = 1e-7  # below min observed YZ variance (1.1e-6); avoids QLIKE blowup
 
 
 class HARRV:

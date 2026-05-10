@@ -1,84 +1,201 @@
-"""Placeholder for the headline 3x2 asymmetry-grid analysis.
+"""Asymmetry-grid evaluation utilities."""
+from __future__ import annotations
 
-NO IMPLEMENTATION YET. This module documents the planned analysis so that the
-structure is committed in code before the joint-evaluation work begins.
-Implemented later, jointly with Benek, once all forecast parquets land.
+from pathlib import Path
 
-================================================================================
-PLANNED ANALYSIS
-================================================================================
+import numpy as np
+import pandas as pd
 
-For each model family (GARCH, HAR, rough), compare a baseline specification
-(no asymmetry) against an asymmetric variant on the same proxy and the same
-out-of-sample window. Report the SPA p-value of the asymmetric variant
-against the baseline as benchmark.
+from volatility_forecasting.data.dataset import build_dataset
+from volatility_forecasting.evaluation.forecast_registry import load_forecasts
 
-The grid (rows = families, columns = baseline / asymmetric variant):
+VARIANCE_FLOOR = 1e-12
 
-                  baseline                          asymmetric
-    GARCH         garch_n, garch_t                  gjr_garch, egarch
-    HAR           har_rv                            har_l
-    rough         rough                             rough_l   (stretch goal)
 
-================================================================================
-HEADLINE QUESTION (per row)
-================================================================================
+FAMILY_COMPARISONS: dict[str, list[tuple[str, str]]] = {
+    "garch": [
+        ("garch_n", "gjr_garch"),
+        ("garch_n", "egarch"),
+        ("garch_t", "gjr_garch"),
+        ("garch_t", "egarch"),
+    ],
+    "har": [
+        ("har_rv", "har_l"),
+    ],
+    "rough": [
+        ("rough", "rough_l"),
+    ],
+}
 
-Does the asymmetric variant have superior predictive ability over the baseline
-at the 5% level, using Hansen (2005) SPA with stationary bootstrap (1000
-resamples; Politis & Romano 1994)?
 
-    Yes on all three rows  -> Liu & Hung (2010) thesis generalizes across
-                              families. Strong replication.
-    Yes on some rows       -> Qualified finding. Magnitudes across families
-                              tell us where asymmetry matters more (likely
-                              shrinks as we move from GARCH to HAR to rough).
-    No on the HAR row      -> Realized-variance proxy already encodes the
-                              asymmetric information; HAR-L over HAR-RV is
-                              not a free lunch.
+def qlike_loss(
+    realized_variance: pd.Series,
+    forecast_variance: pd.Series,
+) -> pd.Series:
+    """Patton (2011) QLIKE loss."""
+    realized = np.maximum(
+        pd.Series(realized_variance).astype(float),
+        VARIANCE_FLOOR,
+    )
 
-================================================================================
-LOSS FUNCTIONS
-================================================================================
+    forecast = np.maximum(
+        pd.Series(forecast_variance).astype(float),
+        VARIANCE_FLOOR,
+    )
 
-Primary: QLIKE (Patton 2011)
-    L(sigma2_hat, sigma2_proxy) = sigma2_proxy / sigma2_hat
-                                  - log(sigma2_proxy / sigma2_hat) - 1
-    The only ranking-consistent loss under imperfect proxies (Patton 2011).
-    Required when using YZ — which IS imperfect — as both target and proxy.
+    ratio = realized / forecast
 
-Secondary: MSE, MAE
-    For cross-comparison with the Liu & Hung (2010) original tables.
+    return ratio - np.log(ratio) - 1.0
 
-================================================================================
-SUBSAMPLES
-================================================================================
 
-Repeat the entire grid on:
-    - Full out-of-sample window  (2008-12 to 2024-12)
-    - Calm regime only           (mask: regime == 'calm')
-    - Crisis regime only         (mask: regime == 'crisis')
+def squared_error_loss(
+    realized_variance: pd.Series,
+    forecast_variance: pd.Series,
+) -> pd.Series:
+    """Squared-error loss."""
+    realized = pd.Series(realized_variance).astype(float)
+    forecast = pd.Series(forecast_variance).astype(float)
 
-The crisis-regime row is the regime-dependence test: does asymmetry matter
-*more* in crises (consistent with leverage stories) or does the SPA edge
-disappear when volatility is already very high?
+    return (realized - forecast) ** 2
 
-================================================================================
-OUTPUTS
-================================================================================
 
-A LaTeX-ready table of SPA p-values:
-    rows:    family x subsample (3 x 3 = 9 rows)
-    columns: per-proxy (yz / oxman if available)
-    cells:   p-value of (asymmetric variant vs baseline benchmark)
+def absolute_error_loss(
+    realized_variance: pd.Series,
+    forecast_variance: pd.Series,
+) -> pd.Series:
+    """Absolute-error loss."""
+    realized = pd.Series(realized_variance).astype(float)
+    forecast = pd.Series(forecast_variance).astype(float)
 
-This table IS the headline figure of the writeup.
+    return np.abs(realized - forecast)
 
-================================================================================
-DELEGATION
-================================================================================
 
-This module is jointly owned with Benek and depends on all six forecast
-parquets being present. See `forecast_registry.py` for the schema Benek's
-GARCH outputs must match.
-"""
+def merge_forecasts_with_realized(
+    registry: pd.DataFrame,
+    dataset: pd.DataFrame,
+) -> pd.DataFrame:
+    """Attach realized variance columns to forecast registry."""
+    yz = (
+        dataset[["yz_variance"]]
+        .rename(columns={"yz_variance": "realized_yz"})
+    )
+
+    ox = (
+        dataset[["oxman_variance"]]
+        .rename(columns={"oxman_variance": "realized_oxman"})
+    )
+
+    regime = dataset[["regime"]]
+
+    merged = registry.merge(
+        yz,
+        left_on="date",
+        right_index=True,
+        how="left",
+    )
+
+    merged = merged.merge(
+        ox,
+        left_on="date",
+        right_index=True,
+        how="left",
+    )
+
+    merged = merged.merge(
+        regime,
+        left_on="date",
+        right_index=True,
+        how="left",
+    )
+
+    merged["realized_variance"] = np.where(
+        merged["proxy_used"] == "yz",
+        merged["realized_yz"],
+        merged["realized_oxman"],
+    )
+
+    return merged
+
+
+def evaluate_losses(
+    merged_registry: pd.DataFrame,
+) -> pd.DataFrame:
+    """Compute QLIKE/MSE/MAE for every forecast row."""
+    out = merged_registry.copy()
+
+    out["qlike"] = qlike_loss(
+        out["realized_variance"],
+        out["forecast_variance"],
+    )
+
+    out["mse"] = squared_error_loss(
+        out["realized_variance"],
+        out["forecast_variance"],
+    )
+
+    out["mae"] = absolute_error_loss(
+        out["realized_variance"],
+        out["forecast_variance"],
+    )
+
+    return out
+
+
+def summarize_family_comparisons(
+    evaluated_registry: pd.DataFrame,
+) -> pd.DataFrame:
+    """Average-loss comparison table for baseline vs asymmetric models."""
+    rows: list[dict] = []
+
+    for family, pairs in FAMILY_COMPARISONS.items():
+        for baseline, asymmetric in pairs:
+            base = evaluated_registry.loc[
+                evaluated_registry["model"] == baseline
+            ]
+
+            asym = evaluated_registry.loc[
+                evaluated_registry["model"] == asymmetric
+            ]
+
+            if base.empty or asym.empty:
+                continue
+
+            for proxy in sorted(base["proxy_used"].unique()):
+                base_proxy = base.loc[base["proxy_used"] == proxy]
+                asym_proxy = asym.loc[asym["proxy_used"] == proxy]
+
+                rows.append(
+                    {
+                        "family": family,
+                        "baseline_model": baseline,
+                        "asymmetric_model": asymmetric,
+                        "proxy_used": proxy,
+                        "baseline_qlike": base_proxy["qlike"].mean(),
+                        "asymmetric_qlike": asym_proxy["qlike"].mean(),
+                        "baseline_mse": base_proxy["mse"].mean(),
+                        "asymmetric_mse": asym_proxy["mse"].mean(),
+                        "baseline_mae": base_proxy["mae"].mean(),
+                        "asymmetric_mae": asym_proxy["mae"].mean(),
+                    }
+                )
+
+    return pd.DataFrame(rows)
+
+
+def build_evaluation_table(
+    dataset_path: Path | str | None = None,
+    forecast_dir: Path | str | None = None,
+) -> pd.DataFrame:
+    """Full evaluation pipeline."""
+    registry = load_forecasts(forecast_dir)
+
+    dataset = build_dataset(output_path=dataset_path)
+
+    merged = merge_forecasts_with_realized(
+        registry,
+        dataset,
+    )
+
+    evaluated = evaluate_losses(merged)
+
+    return summarize_family_comparisons(evaluated)

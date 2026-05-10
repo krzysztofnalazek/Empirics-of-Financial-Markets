@@ -42,9 +42,7 @@ def load_forecasts(
 ) -> pd.DataFrame:
     """Load and concatenate every *.parquet file under `directory`."""
     if directory is None:
-        directory = (
-            Path(__file__).resolve().parents[2] / "results" / "forecasts"
-        )
+        directory = Path.cwd() / "results" / "forecasts"
     directory = Path(directory)
 
     files = sorted(directory.glob("*.parquet"))
